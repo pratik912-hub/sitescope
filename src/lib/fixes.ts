@@ -179,6 +179,17 @@ const TOPICS: Record<string, Topic> = {
   },
 };
 
+/** Hyvä (Magento) replaces Luma's RequireJS/Knockout front end, so Luma advice doesn't apply there. */
+const HYVA_TIPS: Record<string, string> = {
+  "render-blocking":
+    "Hyvä already ships one small CSS file and almost no blocking JS; look for extensions that still load Luma/RequireJS assets (the Hyvä compatibility fallback) or add scripts in the <head>.",
+  "unused-js":
+    "Hyvä uses Alpine.js and very little JS, so extra JavaScript usually comes from third-party modules or tracking; check which modules add scripts with a fallback/compat module.",
+  "main-thread": "Hyvä's own scripts are light; profile third-party widgets and extension scripts first.",
+  css: "Hyvä builds CSS with Tailwind; make sure the theme's production Tailwind build (in web/tailwind) is deployed, so unused classes are purged.",
+  "product-schema": "Add Product JSON-LD in your Hyvä theme's product view template, or with a Hyvä-compatible structured-data extension.",
+};
+
 const AUDIT_TO_TOPIC = new Map<string, string>();
 for (const [key, t] of Object.entries(TOPICS)) for (const id of t.audits) AUDIT_TO_TOPIC.set(id, key);
 
@@ -212,15 +223,16 @@ function impactOf(i: Issue): Impact {
 }
 
 /** Turn Lighthouse issues + our own checks into a ranked list of plain-language fixes. */
-export function buildFixes(issues: Issue[], checks: Check[], platform: string | null): Fix[] {
+export function buildFixes(issues: Issue[], checks: Check[], platform: string | null, variant?: string): Fix[] {
   const key = platformKey(platform);
+  const hyva = key === "Magento" && variant === "Hyvä theme";
   const byTopic = new Map<string, Fix & { weight: number }>();
   const out: (Fix & { weight: number })[] = [];
 
   for (const i of issues) {
     const topicKey = AUDIT_TO_TOPIC.get(i.id);
     const t = topicKey ? TOPICS[topicKey] : null;
-    const ownTip = t && key ? t.tips[key] : undefined;
+    const ownTip = t && key ? ((hyva && topicKey && HYVA_TIPS[topicKey]) || t.tips[key]) : undefined;
     const stackTip = i.stackTip && (!platform || i.stackTip.platform.toLowerCase().includes(platform.toLowerCase().split(".")[0]))
       ? plain(i.stackTip.text)
       : undefined;
@@ -275,7 +287,9 @@ export function buildFixes(issues: Issue[], checks: Check[], platform: string | 
       why: "Product schema (price, stock, rating) lets Google show rich results and list products in Shopping for free.",
       how: "Add JSON-LD with @type Product, including offers (price, priceCurrency, availability) to product pages.",
       platformTip:
-        key === "Magento"
+        hyva
+          ? HYVA_TIPS["product-schema"]
+          : key === "Magento"
           ? "Luma's microdata is incomplete; add JSON-LD with a structured-data extension or in your theme's product view template."
           : key === "Shopify"
             ? "Most current themes output Product JSON-LD in main-product; check the section still includes it if your theme was customised."

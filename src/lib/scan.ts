@@ -55,7 +55,7 @@ export async function scan(input: string, strategy: Strategy): Promise<{ report:
     lab: psi.lab,
     field: psi.field,
     platform,
-    fixes: buildFixes(psi.issues, page.checks, platform.name),
+    fixes: buildFixes(psi.issues, page.checks, platform.name, platform.variant),
     checks: page.checks,
     page: { title: page.title, weightKb: psi.weightKb, requests: psi.requests },
     lighthouseVersion: psi.lighthouseVersion,

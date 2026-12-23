@@ -96,7 +96,7 @@ export async function runPageSpeed(url: string, strategy: Strategy): Promise<Psi
 
   let res: Response;
   try {
-    res = await fetch(`${API}?${params}`, { signal: AbortSignal.timeout(80_000), cache: "no-store" });
+    res = await fetch(`${API}?${params}`, { signal: AbortSignal.timeout(110_000), cache: "no-store" });
   } catch {
     throw new ScanError("Google's speed test took too long. Try again in a minute.", 504);
   }

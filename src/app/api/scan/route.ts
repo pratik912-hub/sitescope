@@ -1,8 +1,8 @@
 import { scan } from "@/lib/scan";
 import { ScanError } from "@/lib/url";
 
-// Google's test usually takes 15-40 s.
-export const maxDuration = 90;
+// Google's test usually takes 15-40 s, but heavy pages can take close to two minutes.
+export const maxDuration = 120;
 
 /** Best-effort per-IP limit (per server instance): 8 new checks per 10 minutes. */
 const hits = new Map<string, number[]>();

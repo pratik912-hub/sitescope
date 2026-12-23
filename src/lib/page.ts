@@ -188,7 +188,13 @@ function runChecks(o: { page: FetchedPage | null; html: string; robotsOk: boolea
     const ld = [...html.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1]).join(" ");
     const types = [...new Set([...ld.matchAll(/"@type"\s*:\s*"([A-Za-z]+)"/g)].map((m) => m[1]))];
     const microProduct = /itemtype=["']https?:\/\/schema\.org\/Product["']/i.test(html);
-    const looksLikeProduct = /og:type["'][^>]+content=["']product|"@type"\s*:\s*"Product"|itemtype=["']https?:\/\/schema\.org\/Product|catalog-product-view|template-product|single-product/i.test(html);
+    // decide from the page type only (body class, og:type, Product JSON-LD): listings on a home page also carry product markup
+    const bodyClass = html.match(/<body[^>]*\sclass=["']([^"']*)["']/i)?.[1] ?? "";
+    const looksLikeProduct =
+      /^product/i.test(meta(html, "property", "og:type") ?? "") ||
+      types.includes("Product") ||
+      types.includes("ProductGroup") ||
+      /\b(catalog-product-view|template-product|single-product|product-template|page-product)\b/i.test(bodyClass);
     if (looksLikeProduct) {
       const hasProduct = types.includes("Product") || types.includes("ProductGroup");
       const hasOffer = /"@type"\s*:\s*"(Offer|AggregateOffer)"|"offers"\s*:/.test(ld);
