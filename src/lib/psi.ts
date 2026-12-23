@@ -103,7 +103,10 @@ export async function runPageSpeed(url: string, strategy: Strategy): Promise<Psi
   const json = (await res.json().catch(() => null)) as PsiResponse | null;
   if (!res.ok || !json?.lighthouseResult) {
     const msg = json?.error?.message ?? "";
-    if (res.status === 429) throw new ScanError("Google's free daily limit for speed tests is used up. Try again later.", 429);
+    if (res.status === 429) {
+      if (!process.env.PAGESPEED_API_KEY) console.error("PAGESPEED_API_KEY is not set, so Google's shared quota was used");
+      throw new ScanError("Google's free daily limit for speed tests is used up. Try again later.", 429);
+    }
     if (/FAILED_DOCUMENT_REQUEST|ERRORED_DOCUMENT_REQUEST|NO_FCP|DNS_FAILURE/i.test(msg)) {
       throw new ScanError("Google couldn't load that page. Check that the site is up and doesn't block automated visits.", 422);
     }
