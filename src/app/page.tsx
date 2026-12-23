@@ -1,3 +1,4 @@
+import { Compare } from "@/components/Compare";
 import { ScanForm } from "@/components/ScanForm";
 
 const FEATURES = [
@@ -38,6 +39,8 @@ export default function Home() {
           </div>
         ))}
       </section>
+
+      <Compare />
     </div>
   );
 }

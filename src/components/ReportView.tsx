@@ -187,6 +187,18 @@ export function ReportView({ report: r }: { report: Report }) {
         )}
       </section>
 
+      <div className="panel flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-sm text-muted">Want every technical detail (filmstrip, treemap, the full audit list)? Google&apos;s own report has it.</p>
+        <a
+          href={`https://pagespeed.web.dev/report?url=${encodeURIComponent(r.finalUrl)}&form_factor=${r.strategy}`}
+          target="_blank"
+          rel="noreferrer"
+          className="shrink-0 rounded-xl border border-line px-4 py-2 text-sm transition hover:border-ink"
+        >
+          Full audit on PageSpeed Insights ↗
+        </a>
+      </div>
+
       {(r.warnings.length > 0 || r.lighthouseVersion) && (
         <p className="text-xs text-muted">
           {r.lighthouseVersion && <>Lighthouse {r.lighthouseVersion}. </>}
