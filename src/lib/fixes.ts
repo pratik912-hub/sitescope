@@ -170,6 +170,16 @@ const TOPICS: Record<string, Topic> = {
     how: "Add font-display: swap to @font-face rules and self-host the fonts you use.",
     tips: { "Next.js": "Use next/font, which self-hosts fonts and sets font-display for you." },
   },
+  http2: {
+    audits: ["uses-http2", "modern-http-insight"],
+    title: "Serve the site over HTTP/2 or HTTP/3",
+    why: "Old HTTP/1.1 downloads only a few files at a time, so pages with many files wait in line.",
+    how: "Turn on HTTP/2 (or HTTP/3) on the web server, or put a CDN such as Cloudflare in front of the site, which does it for you.",
+    tips: {
+      Magento: "In nginx, add http2 to the 'listen 443 ssl' line of the store's server block (or enable HTTP/2 in Apache with mod_http2); Adobe Commerce Cloud's Fastly already serves HTTP/2.",
+      WordPress: "Most managed WordPress hosts support HTTP/2; ask your host or enable it in the control panel, or use Cloudflare.",
+    },
+  },
   chains: {
     audits: ["network-dependency-tree-insight", "critical-request-chains", "uses-rel-preconnect"],
     title: "Shorten chains of requests",
@@ -238,7 +248,7 @@ export function buildFixes(issues: Issue[], checks: Check[], platform: string | 
       : undefined;
     const fix: Fix & { weight: number } = {
       id: topicKey ?? i.id,
-      title: t?.title ?? i.title,
+      title: t?.title ?? plain(i.title).replace(/\.$/, ""),
       why: t?.why ?? plain(i.description),
       how: t?.how ?? "",
       platformTip: ownTip ?? stackTip,

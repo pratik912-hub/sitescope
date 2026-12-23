@@ -134,6 +134,14 @@ function parse(psi: PsiResponse): PsiResult {
     throw new ScanError("Google couldn't load that page. Check that the site is up and doesn't block automated visits.", 422);
   }
   const a = lhr.audits;
+  // Bot protection (Cloudflare, Akamai, ...) often answers Google with 403/429: the scores would describe the block page.
+  if (a["http-status-code"]?.score === 0 || lhr.categories.performance?.score == null) {
+    const code = (lhr.runWarnings ?? []).join(" ").match(/status code:?\s*(\d{3})/i)?.[1];
+    throw new ScanError(
+      `This site blocked Google's test${code ? ` (HTTP ${code})` : ""}, probably with bot protection, so there's nothing reliable to score. Try another page of the site, or ask its owner to allow Google's Lighthouse.`,
+      422,
+    );
+  }
 
   const lab: PsiResult["lab"] = {};
   for (const [key, def] of Object.entries(LAB) as [keyof typeof LAB, (typeof LAB)[keyof typeof LAB]][]) {
