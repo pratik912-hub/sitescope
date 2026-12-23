@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ReportView } from "@/components/ReportView";
-import { getReport } from "@/lib/store";
+import { getReport, listHistory } from "@/lib/store";
 
 export async function generateMetadata({ params }: PageProps<"/r/[id]">): Promise<Metadata> {
   const { id } = await params;
@@ -27,7 +27,8 @@ async function Report({ params }: { params: PageProps<"/r/[id]">["params"] }) {
   const { id } = await params;
   const report = await getReport(id);
   if (!report) notFound();
-  return <ReportView report={report} />;
+  const history = await listHistory(report.url, report.strategy);
+  return <ReportView report={report} history={history.length ? history : [{ id: report.id, createdAt: report.createdAt, overall: report.overall, grade: report.grade, scores: report.scores }]} />;
 }
 
 function ReportSkeleton() {

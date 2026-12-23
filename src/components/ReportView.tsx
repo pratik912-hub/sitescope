@@ -1,23 +1,23 @@
 import Link from "next/link";
 import type { Check, Fix, Metric, Rating, Report } from "@/lib/types";
+import type { HistoryPoint } from "@/lib/store";
 import { CopyLink } from "./CopyLink";
+import { LocalWhen } from "./LocalWhen";
+import { RecheckButton } from "./RecheckButton";
+import { ScoreHistory } from "./ScoreHistory";
 import { ratingColor, ScoreRing } from "./ScoreRing";
 
 const RATING_TEXT: Record<Rating, string> = { good: "Good", ok: "Needs work", poor: "Poor" };
 const AREA_TEXT: Record<Fix["area"], string> = { speed: "Speed", seo: "SEO", accessibility: "Accessibility", "best-practices": "Best practices" };
 
-function when(iso: string) {
-  return new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(new Date(iso)) + " UTC";
-}
-
-export function ReportView({ report: r }: { report: Report }) {
+export function ReportView({ report: r, history }: { report: Report; history: HistoryPoint[] }) {
   const top = r.fixes.slice(0, 3);
   const more = r.fixes.slice(3);
   return (
     <article className="flex flex-col gap-8 pb-10 pt-4">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
-          <p className="eyebrow">Report · {when(r.createdAt)}</p>
+          <p className="eyebrow">Report · <LocalWhen iso={r.createdAt} /></p>
           <h1 className="mt-2 truncate text-3xl font-semibold tracking-tight sm:text-4xl">{r.host}</h1>
           <a href={r.finalUrl} target="_blank" rel="noreferrer nofollow" className="mt-1 block truncate text-sm text-muted hover:text-ink">
             {r.finalUrl}
@@ -27,11 +27,12 @@ export function ReportView({ report: r }: { report: Report }) {
             <Chip strong>{r.platform.name ? `${r.platform.name}${r.platform.variant ? ` · ${r.platform.variant}` : ""}` : "Platform not detected"}</Chip>
           </div>
         </div>
-        <div className="flex shrink-0 gap-2">
+        <div className="flex shrink-0 items-start gap-2">
           <CopyLink />
-          <Link href="/" className="rounded-xl bg-ink px-4 py-2 text-sm text-bg transition hover:opacity-85">
-            New check
+          <Link href="/" className="rounded-xl border border-line px-4 py-2 text-sm transition hover:border-ink">
+            New site
           </Link>
+          <RecheckButton url={r.url} strategy={r.strategy} currentId={r.id} />
         </div>
       </header>
 
@@ -63,6 +64,8 @@ export function ReportView({ report: r }: { report: Report }) {
           <ScoreRing score={r.scores.bestPractices} label="Best practices" />
         </div>
       </section>
+
+      <ScoreHistory points={history} currentId={r.id} />
 
       <section aria-labelledby="fixes">
         <SectionTitle id="fixes" eyebrow="What to do first" title={top.length ? `Top ${top.length} fixes` : "No big fixes needed"} />

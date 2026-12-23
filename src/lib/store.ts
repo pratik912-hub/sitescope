@@ -45,7 +45,8 @@ export async function getReport(id: string): Promise<Report | null> {
 }
 
 /** A report for the same page made in the last few minutes, so repeated clicks don't spend Google quota. */
-export async function findRecent(url: string, strategy: Strategy, minutes = 10): Promise<Report | null> {
+export async function findRecent(url: string, strategy: Strategy, minutes = Number(process.env.SITESCOPE_REUSE_MINUTES ?? 10)): Promise<Report | null> {
+  if (!(minutes > 0)) return null;
   const since = Date.now() - minutes * 60_000;
   if (!sql) {
     let best: Report | null = null;
@@ -58,6 +59,38 @@ export async function findRecent(url: string, strategy: Strategy, minutes = 10):
   const rows = await sql`SELECT data FROM reports WHERE url = ${url} AND strategy = ${strategy}
                          AND created_at > ${new Date(since).toISOString()} ORDER BY created_at DESC LIMIT 1`;
   return (rows[0]?.data as Report | undefined) ?? null;
+}
+
+export interface HistoryPoint {
+  id: string;
+  createdAt: string;
+  overall: number;
+  grade: string;
+  scores: Report["scores"];
+}
+
+/** Every check of this page on this device type, oldest first (at most the last 100). */
+export async function listHistory(url: string, strategy: Strategy): Promise<HistoryPoint[]> {
+  if (!sql) {
+    return [...memory.values()]
+      .filter((r) => r.url === url && r.strategy === strategy)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .slice(-100)
+      .map((r) => ({ id: r.id, createdAt: r.createdAt, overall: r.overall, grade: r.grade, scores: r.scores }));
+  }
+  await ensureTable();
+  const rows = await sql`SELECT id, created_at, overall, data->>'grade' AS grade, data->'scores' AS scores
+                         FROM reports WHERE url = ${url} AND strategy = ${strategy}
+                         ORDER BY created_at DESC LIMIT 100`;
+  return rows
+    .map((row) => ({
+      id: row.id as string,
+      createdAt: new Date(row.created_at as string).toISOString(),
+      overall: row.overall as number,
+      grade: row.grade as string,
+      scores: row.scores as Report["scores"],
+    }))
+    .reverse();
 }
 
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";

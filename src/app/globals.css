@@ -14,6 +14,9 @@
   --good-bg: #e3f6ee;
   --ok-bg: #fdf1de;
   --poor-bg: #fde7e5;
+  /* charts */
+  --series-1: #257de0;
+  --axis: #c2c2c2;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -31,6 +34,8 @@
     --good-bg: #10291f;
     --ok-bg: #2d2210;
     --poor-bg: #321614;
+    --series-1: #338ced;
+    --axis: #474747;
   }
 }
 
