@@ -5,6 +5,8 @@ import { safeFetch, type FetchedPage } from "./url";
 export interface PageScan {
   page: FetchedPage | null;
   platform: Platform;
+  /** false when the platform is unknown or only guessed from a generator tag or server cookies */
+  platformSure: boolean;
   checks: Check[];
   title: string | null;
 }
@@ -20,10 +22,10 @@ export async function scanPage(url: string): Promise<PageScan> {
   const sitemapOk = !!sitemap && sitemap.status === 200 && /<(urlset|sitemapindex)/i.test(sitemap.body);
 
   const html = page && page.status < 400 ? page.body : "";
-  const platform = detectPlatform(html, page?.headers ?? new Headers());
+  const { platform, sure: platformSure } = detectPlatform(html, page?.headers ?? new Headers());
   const checks = runChecks({ page, html, robotsOk, robotsBody: robotsOk ? (robots?.body ?? "") : "", sitemapOk, sitemapUrl });
   const title = decode(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.trim() ?? "") || null;
-  return { page, platform, checks, title };
+  return { page, platform, platformSure, checks, title };
 }
 
 /* ---------------- platform & stack detection ---------------- */
@@ -39,31 +41,93 @@ const PLATFORMS: { name: string; html?: RegExp; header?: (h: Headers) => boolean
     html: /cdn\.shopify\.com|Shopify\.theme|shopify-section|\/\/[\w-]+\.myshopify\.com/,
     header: (h) => !!(h.get("x-shopid") || h.get("x-shopify-stage") || /shopify/i.test(h.get("powered-by") ?? "")),
   },
-  { name: "BigCommerce", html: /cdn\d*\.bigcommerce\.com|stencil-utils/ },
-  { name: "WooCommerce", html: /woocommerce|wc-block|\/wp-content\/plugins\/woocommerce\// },
-  { name: "PrestaShop", html: /prestashop|\/modules\/ps_\w+\//i },
-  { name: "OpenCart", html: /catalog\/view\/theme\/|route=product\/product/ },
+  { name: "BigCommerce", html: /cdn\d*\.bigcommerce\.com|stencil-utils/, header: (h) => !!h.get("x-bc-storefront-request-id") },
+  { name: "WooCommerce", html: /\/wp-content\/plugins\/woocommerce\/|class="[^"]*\bwoocommerce\b|wc-block-|content="WooCommerce/ },
+  { name: "PrestaShop", html: /var prestashop\s*=|\/modules\/ps_\w+\/|content="PrestaShop/, header: (h) => /prestashop/i.test(h.get("powered-by") ?? "") },
+  { name: "Shopware", html: /\/bundles\/storefront\/|window\.shopware|content="Shopware/i, header: (h) => !!h.get("sw-version-id") || !!h.get("sw-context-token") },
+  { name: "OpenCart", html: /catalog\/view\/theme\/|route=product\/product|route=common\/home/ },
   { name: "Salesforce Commerce Cloud", html: /demandware\.(static|store)|\/on\/demandware\./ },
+  { name: "SAP Commerce Cloud", html: /\/_ui\/responsive\/|ACC\.config/ },
+  { name: "Ecwid", html: /app\.ecwid\.com\/script\.js|ecwid-productBrowser/ },
+  { name: "Volusion", html: /\/v\/vspfiles\// },
+  { name: "Odoo", html: /\/web\/assets\/|odoo\.define|content="Odoo/ },
   { name: "Wix", html: /static\.wixstatic\.com|wix-bolt/, header: (h) => !!h.get("x-wix-request-id") },
   { name: "Squarespace", html: /static1\.squarespace\.com|Static\.SQUARESPACE_CONTEXT/ },
   { name: "Webflow", html: /data-wf-site|assets\.website-files\.com|webflow\.js/ },
-  { name: "WordPress", html: /\/wp-content\/|\/wp-includes\/|<meta name="generator" content="WordPress/i },
-  { name: "Next.js", html: /\/_next\/static\/|__NEXT_DATA__|self\.__next_f/ },
-  { name: "Nuxt", html: /__NUXT__|\/_nuxt\// },
-  { name: "Gatsby", html: /___gatsby|gatsby-/ },
+  { name: "Framer", html: /framerusercontent\.com|data-framer-/ },
+  { name: "Duda", html: /dmCacheVersion|irp\.cdn-website\.com/ },
+  { name: "Weebly", html: /editmysite\.com|_W\.configDomain/ },
+  { name: "GoDaddy Website Builder", html: /img1\.wsimg\.com\/(isteam|blobby)/ },
+  { name: "Tilda", html: /static\.tildacdn\.com|tilda-blocks/ },
+  { name: "HubSpot CMS", html: /hs_cos_wrapper|\/hs-fs\/hubfs\//, header: (h) => !!h.get("x-hs-hub-id") },
+  { name: "Ghost", html: /content="Ghost \d|ghost-(portal|search)/ },
+  { name: "Blogger", html: /content="blogger"|www\.blogger\.com\/static/ },
+  { name: "Joomla", html: /content="Joomla|\/media\/jui\/|\/media\/system\/js\/|\/components\/com_\w+\//, header: (h) => /joomla/i.test(h.get("x-content-encoded-by") ?? "") },
+  { name: "Drupal", html: /content="Drupal|drupal-settings-json|Drupal\.settings|\/sites\/(default|all)\/(files|themes|modules)\//, header: (h) => !!h.get("x-drupal-cache") || !!h.get("x-drupal-dynamic-cache") || /drupal/i.test(h.get("x-generator") ?? "") },
+  { name: "TYPO3", html: /content="TYPO3|\/typo3conf\/|\/typo3temp\// },
+  { name: "Craft CMS", html: /\/cpresources\//, header: (h) => /craft cms/i.test(h.get("x-powered-by") ?? "") },
+  { name: "Adobe Experience Manager", html: /\/etc\.clientlibs\/|\/content\/dam\// },
+  { name: "Sitecore", html: /\/-\/media\/|\/sitecore\//i },
+  { name: "Umbraco", html: /\/umbraco\//i },
+  { name: "WordPress", html: /\/wp-content\/|\/wp-includes\/|<meta name="generator" content="WordPress/i, header: (h) => /wp-json/.test(h.get("link") ?? "") },
 ];
 
-function detectPlatform(html: string, h: Headers): Platform {
+/**
+ * JavaScript app frameworks. When the page is one of these apps, the framework is the platform:
+ * shop or CMS words in its markup ("magento", "/wp-content/" image links, "woocommerce" in product
+ * data) come from the content it loads, e.g. a React store reading products from a headless backend.
+ */
+const FRAMEWORKS: { name: string; html: RegExp; header?: (h: Headers) => boolean }[] = [
+  { name: "Next.js", html: /\/_next\/static\/|__NEXT_DATA__|self\.__next_f/, header: (h) => /next\.js/i.test(h.get("x-powered-by") ?? "") || !!h.get("x-nextjs-cache") },
+  { name: "Gatsby", html: /id="___gatsby"/ },
+  { name: "Remix", html: /__remixContext|__reactRouterContext/ },
+  { name: "Nuxt", html: /__NUXT__|\/_nuxt\//, header: (h) => /nuxt/i.test(h.get("x-powered-by") ?? "") },
+  { name: "SvelteKit", html: /__sveltekit|data-sveltekit/ },
+  { name: "Astro", html: /<astro-island|data-astro-cid|content="Astro/ },
+  { name: "Angular", html: /ng-version="|<app-root/ },
+  { name: "Vue", html: /data-v-[\da-f]{8}|data-server-rendered="true"|<div id="app">\s*<\/div>/ },
+  { name: "Ember", html: /ember-application|id="ember\d+"/ },
+  { name: "React", html: /data-reactroot|<div id="root">\s*<\/div>|\/static\/js\/main\.[\da-f]{8}\.(chunk\.)?js/ },
+];
+
+/** Server-side frameworks: shown only when no shop, CMS or app framework was found. */
+const BACKENDS: { name: string; html?: RegExp; header?: (h: Headers) => boolean }[] = [
+  { name: "Laravel", header: (h) => /laravel_session/i.test(h.get("set-cookie") ?? "") },
+  { name: "Django", html: /name="csrfmiddlewaretoken"/, header: (h) => /csrftoken=/.test(h.get("set-cookie") ?? "") },
+  { name: "Ruby on Rails", html: /name="csrf-param" content="authenticity_token"/,  },
+  { name: "ASP.NET", html: /__VIEWSTATE|__RequestVerificationToken/, header: (h) => !!h.get("x-aspnet-version") || /asp\.net/i.test(h.get("x-powered-by") ?? "") },
+  { name: "Express (Node.js)", header: (h) => /express/i.test(h.get("x-powered-by") ?? "") },
+];
+
+/** Generator tags that name a theme or plugin, not the platform itself. */
+const NOT_A_PLATFORM = /elementor|wpbakery|visual composer|divi|slider revolution|powered by|site kit|yoast|all in one seo|rank math|wp rocket/i;
+
+function detectPlatform(html: string, h: Headers): { platform: Platform; sure: boolean } {
   const signals: string[] = [];
   let name: string | null = null;
-  for (const p of PLATFORMS) {
-    const byHtml = p.html?.test(html);
-    const byHeader = p.header?.(h);
-    if (byHtml || byHeader) {
-      name = p.name;
-      signals.push(byHeader ? `${p.name} response headers` : `${p.name} markup in the page`);
-      break;
-    }
+  // Response headers are sent by the server itself, so they win over anything in the markup.
+  const byHeader = PLATFORMS.find((p) => p.header?.(h));
+  const framework = FRAMEWORKS.find((f) => f.html.test(html) || f.header?.(h));
+  const byHtml = PLATFORMS.find((p) => p.html?.test(html));
+  const generator = [...html.matchAll(/<meta[^>]+name=["']generator["'][^>]*>/gi)]
+    .map((m) => decode(m[0].match(/content=["']([^"']*)["']/i)?.[1] ?? "").replace(/\s+[-–|(].*$/, "").replace(/\s+v?\d[\w.\s-]*$/, "").trim())
+    .find((g) => g && g.length <= 40 && !NOT_A_PLATFORM.test(g));
+  const backend = BACKENDS.find((b) => b.html?.test(html) || b.header?.(h));
+  if (byHeader) {
+    name = byHeader.name;
+    signals.push(`${name} response headers`);
+  } else if (framework) {
+    name = framework.name;
+    signals.push(framework.html.test(html) ? `${name} app markup in the page` : `${name} response headers`);
+  } else if (byHtml) {
+    name = byHtml.name;
+    signals.push(`${name} markup in the page`);
+  } else if (generator) {
+    name = generator;
+    signals.push("the page's generator tag");
+  } else if (backend) {
+    name = backend.name;
+    signals.push(`${name} cookies or markup`);
   }
 
   let variant: string | undefined;
@@ -100,9 +164,9 @@ function detectPlatform(html: string, h: Headers): Platform {
   if (/www\.paypal\.com\/sdk/.test(html)) stack.add("PayPal");
   if (/cdn\.jsdelivr\.net\/npm\/alpinejs|x-data=/.test(html) && variant !== "Hyvä theme") stack.add("Alpine.js");
   if (/jquery[.-]\d|jquery\.min\.js/i.test(html)) stack.add("jQuery");
-  if (/react-dom|data-reactroot/.test(html) && name !== "Next.js") stack.add("React");
+  if ((/react-dom|data-reactroot/.test(html) || (framework && framework.name !== "Nuxt")) && name !== "React" && name !== "Next.js") stack.add("React");
 
-  return { name, variant, signals, stack: [...stack] };
+  return { platform: { name, variant, signals, stack: [...stack] }, sure: !!(byHeader || framework || byHtml) };
 }
 
 /* ---------------- store checklist ---------------- */

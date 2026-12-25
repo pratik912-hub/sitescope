@@ -6,6 +6,11 @@ import { findRecent, newId, saveReport } from "./store";
 import type { Report, Scores, Strategy } from "./types";
 import { normalizeUrl } from "./url";
 
+/** Lighthouse stack packs that are JavaScript app frameworks rather than shops or CMSs. */
+const FRAMEWORK_PACKS = ["Next.js", "Gatsby", "Nuxt", "React", "Angular", "Vue"];
+/** Lighthouse stack packs for add-ons, not the platform itself. */
+const ADDON_PACKS = ["WP Rocket", "Ezoic", "AMP"];
+
 /** Speed counts most; the other three Lighthouse categories make up the rest. */
 const WEIGHTS: Record<keyof Scores, number> = { performance: 0.4, seo: 0.25, accessibility: 0.2, bestPractices: 0.15 };
 
@@ -36,9 +41,16 @@ export async function scan(input: string, strategy: Strategy): Promise<{ report:
   const [psi, page] = await Promise.all([runPageSpeed(url, strategy), scanPage(url)]);
 
   const platform = page.platform;
-  if (!platform.name && psi.stackPacks.length) {
-    platform.name = psi.stackPacks[0];
-    platform.signals.push("detected by Lighthouse");
+  // Lighthouse loads the page in a real browser, so it can name a platform our own fetch missed
+  // (blocked, or only a generator tag or server cookie to go on).
+  const packs = psi.stackPacks.filter((p) => !ADDON_PACKS.includes(p));
+  if (!page.platformSure && packs.length) {
+    // A JavaScript app framework is the platform even when Lighthouse also spots a shop or CMS behind it.
+    const lh = packs.find((p) => FRAMEWORK_PACKS.includes(p)) ?? packs[0];
+    if (platform.name && platform.name !== lh) platform.stack.unshift(platform.name);
+    platform.name = lh;
+    platform.variant = undefined;
+    platform.signals = ["detected by Lighthouse"];
   }
 
   const finalUrl = psi.finalUrl || page.page?.url || url;
